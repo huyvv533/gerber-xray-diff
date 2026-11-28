@@ -1,0 +1,43 @@
+{
+  "name": "gerber-xray-diff",
+  "version": "1.0.0",
+  "description": "Zero-dependency RS-274X PCB Gerber parser, micron-precision geometric diff engine, and interactive X-Ray SVG overlay renderer (CLI + TypeScript SDK + Web Viewer).",
+  "type": "module",
+  "license": "MIT",
+  "author": "Huy Vu (@huyvv533)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/huyvv533/gerber-xray-diff.git"
+  },
+  "homepage": "https://huyvv533.github.io/gerber-xray-diff/",
+  "bin": {
+    "gerber-xray-diff": "./bin/gerber-xray-diff.mjs"
+  },
+  "exports": {
+    ".": "./dist-lib/index.js"
+  },
+  "keywords": [
+    "gerber",
+    "pcb",
+    "eda",
+    "rs274x",
+    "svg",
+    "hardware",
+    "visual-diff",
+    "electronics",
+    "zero-dependencies"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:lib": "tsc -p tsconfig.lib.json",
+    "build:web": "vite build",
+    "build": "npm run typecheck && npm run build:lib && npm run build:web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.5",
+    "typescript": "~5.7.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}

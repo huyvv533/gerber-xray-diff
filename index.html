@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>gerber-xray-diff — RS-274X PCB Gerber Micron Diff &amp; X-Ray SVG Inspector</title>
+  <meta name="description" content="Inspect micron-level pad shifts, trace width changes, and %LPC*% copper pour cutouts between two RS-274X PCB Gerber revisions directly in the browser." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f172a'/><circle cx='22' cy='32' r='9' fill='%23ef4444'/><circle cx='42' cy='32' r='9' fill='%2310b981'/><line x1='22' y1='32' x2='42' y2='32' stroke='%23fbbf24' stroke-width='4'/></svg>" />
+  <link rel="stylesheet" href="/src/web/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container row">
+      <div class="brand">
+        <span class="logo">GX</span>
+        <div>
+          <strong>gerber-xray-diff</strong>
+          <small>RS-274X PCB Copper &amp; Solder-Mask Geometric Diff • Micron Inspector</small>
+        </div>
+      </div>
+      <div class="controls">
+        <select id="preset-select" aria-label="Load PCB ECO Sample">
+          <option value="qfn_eco">Sample 1: QFN Sensor Breakout ECO (+50µm Pad Shift &amp; Widened Power Rail)</option>
+          <option value="diffpair_skew">Sample 2: High-Speed Differential Pair Length Tuning</option>
+        </select>
+        <a class="gh-btn" href="https://github.com/huyvv533/gerber-xray-diff" target="_blank" rel="noopener">★ GitHub Repo</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <p class="eyebrow">OPEN-SOURCE HARDWARE / EDA VERIFICATION • ZERO DEPENDENCIES • MIT</p>
+      <h1>Catch 50-micron pad shifts, missing vias &amp; trace neck-downs before ordering PCBs.</h1>
+    </section>
+
+    <section class="viewer-card">
+      <div class="viewer-toolbar">
+        <div class="mode-group">
+          <button type="button" data-mode="xray" class="mode-btn active">🔬 X-Ray Diff</button>
+          <button type="button" data-mode="overlay" class="mode-btn">🧅 Onion-Skin Overlay</button>
+          <button type="button" data-mode="revA" class="mode-btn">Rev A Only</button>
+          <button type="button" data-mode="revB" class="mode-btn">Rev B Only</button>
+        </div>
+        <div class="legend">
+          <span class="dot unchanged">Unchanged (<b id="cnt-unchanged">0</b>)</span>
+          <span class="dot modified">Modified (<b id="cnt-modified">0</b>)</span>
+          <span class="dot added">Added (<b id="cnt-added">0</b>)</span>
+          <span class="dot removed">Removed (<b id="cnt-removed">0</b>)</span>
+          <button type="button" id="download-svg-btn" class="dl-btn">⬇ Download Diff SVG</button>
+        </div>
+      </div>
+      <div id="svg-stage" class="svg-stage"></div>
+    </section>
+
+    <section class="split">
+      <div class="card">
+        <h2>Revision A Gerber (<code>.gbr</code> / <code>.gtl</code>)</h2>
+        <textarea id="gerber-a" rows="11" spellcheck="false"></textarea>
+      </div>
+      <div class="card">
+        <h2>Revision B Gerber (<code>.gbr</code> / <code>.gtl</code>)</h2>
+        <textarea id="gerber-b" rows="11" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <section class="card delta-card">
+      <h2>Micron Manufacturing Delta Log</h2>
+      <ul id="delta-list" class="delta-list"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="/src/web/main.ts"></script>
+</body>
+</html>

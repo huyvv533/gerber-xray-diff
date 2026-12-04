@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeLayerMetrics,
   diffGerberLayers,
   parseGerberRs274x,
   renderGerberDiffSvg,
@@ -147,5 +148,43 @@ describe("gerber-xray-diff — RS-274X Parser, Geometric Diff & SVG Renderer (TD
     expect(svg).toContain('data-diff="removed"');
     expect(svg).toContain('data-diff="modified"');
     expect(svg).toContain("</svg>");
+  });
+
+  it("parses polygon apertures (%ADD..P*) and G02/G03 circular arc interpolation with exact track metrics in v1.1.0", () => {
+    const arcAndPolyGerber = [
+      "%FSLAX24Y24*%",
+      "%MOMM*%",
+      "%LPD*%",
+      "%ADD10C,0.2000*%",
+      "%ADD14P,1.6000X6X30.0*%",
+      "D14*",
+      "X20000Y20000D03*",
+      "D10*",
+      "X0Y10000D02*",
+      "G75*",
+      "G03*",
+      "X10000Y0I0J-10000D01*",
+      "G01*",
+      "X20000Y0D01*",
+      "M02*",
+    ].join("\n");
+
+    const layer = parseGerberRs274x(arcAndPolyGerber);
+    expect(layer.apertures.get("14")?.shape).toBe("polygon");
+    expect(layer.apertures.get("14")?.vertices).toBe(6);
+
+    const metrics = computeLayerMetrics(layer);
+    expect(metrics.flashCount).toBe(1);
+    expect(metrics.arcCount).toBe(1);
+    expect(metrics.traceCount).toBe(1);
+    // 270-degree CCW arc of radius 1.0mm (1.5 * pi = 4.712389mm) + 1.0mm linear trace = 5.712389mm
+    expect(metrics.totalTrackLengthMm).toBeCloseTo(1.5 * Math.PI + 1.0, 3);
+
+    const shifted = arcAndPolyGerber.replace("X10000Y0I0J-10000D01*", "X10000Y0I500J-10000D01*");
+    const diff = diffGerberLayers(layer, parseGerberRs274x(shifted));
+    expect(diff.hasManufacturingChanges).toBe(true);
+    const svg = renderGerberDiffSvg(diff);
+    expect(svg).toContain("<polygon ");
+    expect(svg).toContain("<path ");
   });
 });

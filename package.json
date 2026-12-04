@@ -1,8 +1,9 @@
 {
   "name": "gerber-xray-diff",
-  "version": "1.0.0",
-  "description": "Zero-dependency RS-274X PCB Gerber parser, micron-precision geometric diff engine, and interactive X-Ray SVG overlay renderer (CLI + TypeScript SDK + Web Viewer).",
+  "version": "1.1.0",
+  "description": "Zero-dependency RS-274X PCB Gerber parser (flashes, polygon pads, G02/G03 arcs, copper pours), micron-precision geometric diff engine, and X-Ray SVG renderer.",
   "type": "module",
+  "types": "./dist-lib/index.d.ts",
   "license": "MIT",
   "author": "Huy Vu (@huyvv533)",
   "repository": {
@@ -14,7 +15,10 @@
     "gerber-xray-diff": "./bin/gerber-xray-diff.mjs"
   },
   "exports": {
-    ".": "./dist-lib/index.js"
+    ".": {
+      "types": "./dist-lib/index.d.ts",
+      "default": "./dist-lib/index.js"
+    }
   },
   "keywords": [
     "gerber",

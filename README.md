@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-0284c7.svg)](package.json)
 
-**Zero-dependency RS-274X PCB Gerber parser, micron-precision geometric diff engine, and interactive X-Ray SVG overlay renderer (CLI + TypeScript SDK + Browser Workbench).**
+**Zero-dependency RS-274X PCB Gerber parser (flashes, polygon pads, `G02`/`G03` circular arcs, `G36`/`G37` pours), micron-precision geometric diff engine, layer manufacturing metrics, and interactive X-Ray SVG overlay renderer (`v1.1.0`).**
 
 👉 **Live Interactive PCB Gerber Diff Viewer:** [https://huyvv533.github.io/gerber-xray-diff/](https://huyvv533.github.io/gerber-xray-diff/)
 
@@ -30,8 +30,9 @@ Text-based `git diff` on PCB manufacturing artwork (`.gbr`, `.gtl`, `.gbl`, `.gt
 # Render an X-Ray visual diff SVG and fail CI (exit 1) if copper geometry changed beyond 5 microns
 node ./bin/gerber-xray-diff.mjs board-revA.gtl board-revB.gtl --out copper-diff.svg --tolerance 0.005
 
-# Emit structured JSON manufacturing delta report
+# Emit structured JSON manufacturing delta report & layer track/bbox stats
 node ./bin/gerber-xray-diff.mjs board-revA.gtl board-revB.gtl --json
+node ./bin/gerber-xray-diff.mjs stats board-revB.gtl --json
 ```
 
 ---

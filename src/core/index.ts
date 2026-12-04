@@ -3,13 +3,15 @@
 
 export type GerberUnit = "mm" | "in";
 export type Polarity = "dark" | "clear";
-export type ApertureShape = "circle" | "rect" | "obround";
+export type ApertureShape = "circle" | "rect" | "obround" | "polygon";
 
 export interface ApertureDef {
   code: string;
   shape: ApertureShape;
   widthMm: number;
   heightMm: number;
+  vertices?: number;
+  rotationDeg?: number;
 }
 
 export interface FlashPrimitive {
@@ -20,6 +22,8 @@ export interface FlashPrimitive {
   yMm: number;
   widthMm: number;
   heightMm: number;
+  vertices?: number;
+  rotationDeg?: number;
 }
 
 export interface TracePrimitive {
@@ -32,13 +36,39 @@ export interface TracePrimitive {
   widthMm: number;
 }
 
+export interface ArcPrimitive {
+  kind: "arc";
+  polarity: Polarity;
+  x1Mm: number;
+  y1Mm: number;
+  x2Mm: number;
+  y2Mm: number;
+  cxMm: number;
+  cyMm: number;
+  radiusMm: number;
+  clockwise: boolean;
+  widthMm: number;
+}
+
 export interface RegionPrimitive {
   kind: "region";
   polarity: Polarity;
   pointsMm: { xMm: number; yMm: number }[];
 }
 
-export type GerberPrimitive = FlashPrimitive | TracePrimitive | RegionPrimitive;
+export type GerberPrimitive = FlashPrimitive | TracePrimitive | ArcPrimitive | RegionPrimitive;
+
+export interface GerberLayerMetrics {
+  widthMm: number;
+  heightMm: number;
+  areaBboxMm2: number;
+  flashCount: number;
+  traceCount: number;
+  arcCount: number;
+  regionCount: number;
+  clearPolarityCount: number;
+  totalTrackLengthMm: number;
+}
 
 export interface BoundingBoxMm {
   minX: number;
@@ -95,6 +125,7 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
   let yDecimals = 4;
   let polarity: Polarity = "dark";
   let currentAperture = "10";
+  let interpMode: "linear" | "cw" | "ccw" = "linear";
   let curX = 0;
   let curY = 0;
   let inRegion = false;
@@ -140,6 +171,22 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
           polarity = "clear";
           continue;
         }
+        const polyMatch = /^ADD(\d+)P,([0-9.]+)X(\d+)(?:X([+-]?[0-9.]+))?/i.exec(ext);
+        if (polyMatch) {
+          const code = polyMatch[1];
+          const diam = roundMm(Number(polyMatch[2]) * unitScale);
+          const vertices = Math.max(3, Number(polyMatch[3]));
+          const rotationDeg = polyMatch[4] ? Number(polyMatch[4]) : 0;
+          apertures.set(code, {
+            code,
+            shape: "polygon",
+            widthMm: diam,
+            heightMm: diam,
+            vertices,
+            rotationDeg,
+          });
+          continue;
+        }
         const adMatch = /^ADD(\d+)([CRO]),([0-9.]+)(?:X([0-9.]+))?/i.exec(ext);
         if (adMatch) {
           const code = adMatch[1];
@@ -182,6 +229,27 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
       break;
     }
 
+    if (/^G7[45]$/i.test(cmd)) {
+      continue;
+    }
+    if (/^G01$/i.test(cmd)) {
+      interpMode = "linear";
+      continue;
+    }
+    if (/^G02$/i.test(cmd)) {
+      interpMode = "cw";
+      continue;
+    }
+    if (/^G03$/i.test(cmd)) {
+      interpMode = "ccw";
+      continue;
+    }
+
+    const inlineG = /^G0([123])/i.exec(cmd);
+    if (inlineG) {
+      interpMode = inlineG[1] === "2" ? "cw" : inlineG[1] === "3" ? "ccw" : "linear";
+    }
+
     const apSelect = /^(?:G54)?D([1-9]\d+)$/i.exec(cmd);
     if (apSelect) {
       currentAperture = apSelect[1];
@@ -190,15 +258,23 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
 
     const xMatch = /X([+-]?\d+)/i.exec(cmd);
     const yMatch = /Y([+-]?\d+)/i.exec(cmd);
+    const iMatch = /I([+-]?\d+)/i.exec(cmd);
+    const jMatch = /J([+-]?\d+)/i.exec(cmd);
     const dMatch = /D0([123])$/i.exec(cmd);
 
-    if (xMatch || yMatch || dMatch) {
+    if (xMatch || yMatch || iMatch || jMatch || dMatch) {
       const nextX = xMatch
         ? roundMm((Number(xMatch[1]) / Math.pow(10, xDecimals)) * unitScale)
         : curX;
       const nextY = yMatch
         ? roundMm((Number(yMatch[1]) / Math.pow(10, yDecimals)) * unitScale)
         : curY;
+      const offI = iMatch
+        ? roundMm((Number(iMatch[1]) / Math.pow(10, xDecimals)) * unitScale)
+        : 0;
+      const offJ = jMatch
+        ? roundMm((Number(jMatch[1]) / Math.pow(10, yDecimals)) * unitScale)
+        : 0;
       const dCode = dMatch ? dMatch[1] : "1";
 
       if (inRegion) {
@@ -221,17 +297,36 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
           heightMm: 0.25,
         };
         if (dCode === "1") {
-          primitives.push({
-            kind: "trace",
-            polarity,
-            x1Mm: curX,
-            y1Mm: curY,
-            x2Mm: nextX,
-            y2Mm: nextY,
-            widthMm: ap.widthMm,
-          });
+          if ((interpMode === "cw" || interpMode === "ccw") && (offI !== 0 || offJ !== 0)) {
+            const cx = roundMm(curX + offI);
+            const cy = roundMm(curY + offJ);
+            const radius = roundMm(Math.hypot(curX - cx, curY - cy));
+            primitives.push({
+              kind: "arc",
+              polarity,
+              x1Mm: curX,
+              y1Mm: curY,
+              x2Mm: nextX,
+              y2Mm: nextY,
+              cxMm: cx,
+              cyMm: cy,
+              radiusMm: radius,
+              clockwise: interpMode === "cw",
+              widthMm: ap.widthMm,
+            });
+          } else {
+            primitives.push({
+              kind: "trace",
+              polarity,
+              x1Mm: curX,
+              y1Mm: curY,
+              x2Mm: nextX,
+              y2Mm: nextY,
+              widthMm: ap.widthMm,
+            });
+          }
         } else if (dCode === "3") {
-          primitives.push({
+          const flash: FlashPrimitive = {
             kind: "flash",
             polarity,
             shape: ap.shape,
@@ -239,7 +334,10 @@ export function parseGerberRs274x(source: string): ParsedGerberLayer {
             yMm: nextY,
             widthMm: ap.widthMm,
             heightMm: ap.heightMm,
-          });
+          };
+          if (ap.vertices !== undefined) flash.vertices = ap.vertices;
+          if (ap.rotationDeg !== undefined) flash.rotationDeg = ap.rotationDeg;
+          primitives.push(flash);
         }
       }
       curX = nextX;
@@ -281,6 +379,9 @@ function computeBounds(primitives: GerberPrimitive[]): BoundingBoxMm {
       const r = p.widthMm / 2;
       include(p.x1Mm, p.y1Mm, r, r);
       include(p.x2Mm, p.y2Mm, r, r);
+    } else if (p.kind === "arc") {
+      const r = p.radiusMm + p.widthMm / 2;
+      include(p.cxMm, p.cyMm, r, r);
     } else {
       for (const pt of p.pointsMm) {
         include(pt.xMm, pt.yMm, 0, 0);
@@ -296,15 +397,77 @@ function computeBounds(primitives: GerberPrimitive[]): BoundingBoxMm {
   };
 }
 
+function computeArcSweepRad(arc: ArcPrimitive): number {
+  if (Math.hypot(arc.x2Mm - arc.x1Mm, arc.y2Mm - arc.y1Mm) <= 1e-6 && arc.radiusMm > 0) {
+    return Math.PI * 2;
+  }
+  const a1 = Math.atan2(arc.y1Mm - arc.cyMm, arc.x1Mm - arc.cxMm);
+  const a2 = Math.atan2(arc.y2Mm - arc.cyMm, arc.x2Mm - arc.cxMm);
+  let sweep = arc.clockwise ? a1 - a2 : a2 - a1;
+  while (sweep <= 0) sweep += Math.PI * 2;
+  return sweep;
+}
+
+export function computeLayerMetrics(layer: ParsedGerberLayer): GerberLayerMetrics {
+  const widthMm = roundMm(Math.max(0, layer.boundsMm.maxX - layer.boundsMm.minX));
+  const heightMm = roundMm(Math.max(0, layer.boundsMm.maxY - layer.boundsMm.minY));
+  let flashCount = 0;
+  let traceCount = 0;
+  let arcCount = 0;
+  let regionCount = 0;
+  let clearPolarityCount = 0;
+  let totalTrackLengthMm = 0;
+
+  for (const p of layer.primitives) {
+    if (p.polarity === "clear") clearPolarityCount += 1;
+    if (p.kind === "flash") flashCount += 1;
+    else if (p.kind === "trace") {
+      traceCount += 1;
+      totalTrackLengthMm += Math.hypot(p.x2Mm - p.x1Mm, p.y2Mm - p.y1Mm);
+    } else if (p.kind === "arc") {
+      arcCount += 1;
+      totalTrackLengthMm += p.radiusMm * computeArcSweepRad(p);
+    } else {
+      regionCount += 1;
+    }
+  }
+
+  return {
+    widthMm,
+    heightMm,
+    areaBboxMm2: roundMm(widthMm * heightMm),
+    flashCount,
+    traceCount,
+    arcCount,
+    regionCount,
+    clearPolarityCount,
+    totalTrackLengthMm: roundMm(totalTrackLengthMm),
+  };
+}
+
 function isExactMatch(a: GerberPrimitive, b: GerberPrimitive, tol: number): boolean {
   if (a.kind !== b.kind || a.polarity !== b.polarity) return false;
   if (a.kind === "flash" && b.kind === "flash") {
     return (
       a.shape === b.shape &&
+      (a.vertices ?? 0) === (b.vertices ?? 0) &&
+      Math.abs((a.rotationDeg ?? 0) - (b.rotationDeg ?? 0)) <= 0.1 &&
       Math.abs(a.xMm - b.xMm) <= tol &&
       Math.abs(a.yMm - b.yMm) <= tol &&
       Math.abs(a.widthMm - b.widthMm) <= tol &&
       Math.abs(a.heightMm - b.heightMm) <= tol
+    );
+  }
+  if (a.kind === "arc" && b.kind === "arc") {
+    return (
+      a.clockwise === b.clockwise &&
+      Math.abs(a.x1Mm - b.x1Mm) <= tol &&
+      Math.abs(a.y1Mm - b.y1Mm) <= tol &&
+      Math.abs(a.x2Mm - b.x2Mm) <= tol &&
+      Math.abs(a.y2Mm - b.y2Mm) <= tol &&
+      Math.abs(a.cxMm - b.cxMm) <= tol &&
+      Math.abs(a.cyMm - b.cyMm) <= tol &&
+      Math.abs(a.widthMm - b.widthMm) <= tol
     );
   }
   if (a.kind === "trace" && b.kind === "trace") {
@@ -349,6 +512,14 @@ function modifiedDistance(a: GerberPrimitive, b: GerberPrimitive): number | null
     const widthDiff = Math.abs(a.widthMm - b.widthMm);
     if (endDist <= 1.0 && widthDiff <= 1.5) {
       return endDist + widthDiff;
+    }
+  }
+  if (a.kind === "arc" && b.kind === "arc" && a.clockwise === b.clockwise) {
+    const centerDist = Math.hypot(a.cxMm - b.cxMm, a.cyMm - b.cyMm);
+    const radiusDiff = Math.abs(a.radiusMm - b.radiusMm);
+    const widthDiff = Math.abs(a.widthMm - b.widthMm);
+    if (centerDist <= 1.0 && radiusDiff <= 1.0 && widthDiff <= 1.5) {
+      return centerDist + radiusDiff + widthDiff;
     }
   }
   return null;
@@ -409,6 +580,10 @@ export function diffGerberLayers(
       } else if (pa.kind === "trace" && pb.kind === "trace") {
         dxUm = Math.round((pb.x1Mm - pa.x1Mm) * 1000);
         dyUm = Math.round((pb.y1Mm - pa.y1Mm) * 1000);
+        dWidthUm = Math.round((pb.widthMm - pa.widthMm) * 1000);
+      } else if (pa.kind === "arc" && pb.kind === "arc") {
+        dxUm = Math.round((pb.cxMm - pa.cxMm) * 1000);
+        dyUm = Math.round((pb.cyMm - pa.cyMm) * 1000);
         dWidthUm = Math.round((pb.widthMm - pa.widthMm) * 1000);
       }
       entries.push({
@@ -471,11 +646,31 @@ function renderPrimitiveSvg(
     if (p.shape === "circle") {
       return `<circle data-diff="${diffTag}" cx="${p.xMm}" cy="${p.yMm}" r="${p.widthMm / 2}" fill="${color}" fill-opacity="${opacity}"${strokeDash} />`;
     }
+    if (p.shape === "polygon") {
+      const n = Math.max(3, p.vertices ?? 6);
+      const r = p.widthMm / 2;
+      const rotRad = ((p.rotationDeg ?? 0) * Math.PI) / 180;
+      const pts: string[] = [];
+      for (let k = 0; k < n; k++) {
+        const theta = rotRad + (k * 2 * Math.PI) / n;
+        pts.push(`${roundMm(p.xMm + r * Math.cos(theta))},${roundMm(p.yMm + r * Math.sin(theta))}`);
+      }
+      return `<polygon data-diff="${diffTag}" points="${pts.join(" ")}" fill="${color}" fill-opacity="${opacity}"${strokeDash} />`;
+    }
     const rx = p.shape === "obround" ? Math.min(p.widthMm, p.heightMm) / 2 : 0.04;
     return `<rect data-diff="${diffTag}" x="${roundMm(p.xMm - p.widthMm / 2)}" y="${roundMm(p.yMm - p.heightMm / 2)}" width="${p.widthMm}" height="${p.heightMm}" rx="${rx}" fill="${color}" fill-opacity="${opacity}"${strokeDash} />`;
   }
   if (p.kind === "trace") {
     return `<line data-diff="${diffTag}" x1="${p.x1Mm}" y1="${p.y1Mm}" x2="${p.x2Mm}" y2="${p.y2Mm}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${p.widthMm}" stroke-linecap="round"${strokeDash} />`;
+  }
+  if (p.kind === "arc") {
+    const sweep = computeArcSweepRad(p);
+    if (sweep >= Math.PI * 2 - 1e-4) {
+      return `<circle data-diff="${diffTag}" cx="${p.cxMm}" cy="${p.cyMm}" r="${p.radiusMm}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${p.widthMm}"${strokeDash} />`;
+    }
+    const largeArc = sweep > Math.PI ? 1 : 0;
+    const sweepFlag = p.clockwise ? 0 : 1;
+    return `<path data-diff="${diffTag}" d="M ${p.x1Mm} ${p.y1Mm} A ${p.radiusMm} ${p.radiusMm} 0 ${largeArc} ${sweepFlag} ${p.x2Mm} ${p.y2Mm}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${p.widthMm}" stroke-linecap="round"${strokeDash} />`;
   }
   const pts = p.pointsMm.map((pt) => `${pt.xMm},${pt.yMm}`).join(" ");
   return `<polygon data-diff="${diffTag}" points="${pts}" fill="${color}" fill-opacity="${opacity * 0.35}" stroke="${color}" stroke-width="0.06" />`;
